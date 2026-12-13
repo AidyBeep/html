@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Before / After Wipe Scrubber Test</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    /* Wipe comparison stage using CSS custom property --split (0% to 100%) */
+    .cmp-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      --split: 50%;
+    }
+
+    .cmp-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .cmp-layer canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Clip the right ("after") layer to start at --split */
+    .cmp-after {
+      clip-path: inset(0 0 0 var(--split));
+    }
+
+    /* Smooth transition when resetting or jumping via preset buttons, disabled while actively dragging */
+    .cmp-stage.animate-split .cmp-after,
+    .cmp-stage.animate-split .cmp-divider,
+    .cmp-stage.animate-split .cmp-handle {
+      transition: clip-path 220ms cubic-bezier(0.22, 1, 0.36, 1), left 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Scrubber elements hidden until click-to-engage activates */
+    .cmp-scrubber-ui {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 220ms ease;
+    }
+
+    .cmp-stage.is-active .cmp-scrubber-ui {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .cmp-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: var(--split);
+      width: 2px;
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 0 12px rgba(0, 0, 0, 0.65);
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    .cmp-handle {
+      position: absolute;
+      top: 50%;
+      left: var(--split);
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 2px solid #ffffff;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: ew-resize;
+      transition: transform 150ms ease, background-color 150ms ease;
+    }
+
+    .cmp-handle:hover,
+    .cmp-stage.is-dragging .cmp-handle {
+      transform: translate(-50%, -50%) scale(1.08);
+      background: #f97316;
+      border-color: #ffffff;
+    }
+
+    /* Click-to-reveal prompt overlay shown before engagement */
+    .cmp-engage-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.25) 0%, rgba(15, 23, 42, 0.65) 100%);
+      cursor: pointer;
+      transition: opacity 220ms ease;
+    }
+
+    .cmp-stage.is-active .cmp-engage-overlay {
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased selection:bg-orange-500/30 selection:text-orange-200">
+  <div class="mx-auto max-w-4xl px-2 py-2 sm:px-3 sm:py-3">
+    <!-- Main Widget Card -->
+    <main class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+      <!-- Scene Switcher & Quick Controls -->
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-2.5 sm:px-4">
+        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Comparison Scenes">
+          <button
+            id="sceneABtn"
+            type="button"
+            class="rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-400"
+          >
+            Scene A: Raw vs. Shaded Render
+          </button>
+          <button
+            id="sceneBBtn"
+            type="button"
+            class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-400"
+          >
+            Scene B: Wireframe vs. Textured
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            id="preset25Btn"
+            type="button"
+            class="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+            title="Jump split to 25%"
+          >
+            25%
+          </button>
+          <button
+            id="resetBtn"
+            type="button"
+            class="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+            title="Reset split to 50%"
+          >
+            Reset 50%
+          </button>
+          <button
+            id="preset75Btn"
+            type="button"
+            class="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+            title="Jump split to 75%"
+          >
+            75%
+          </button>
+          <button
+            id="lockToggleBtn"
+            type="button"
+            class="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+          >
+            Hide Scrubber
+          </button>
+        </div>
+      </div>
+
+      <!-- Interactive Comparison Stage -->
+      <div id="cmpStage" class="cmp-stage animate-split bg-slate-950" role="region" aria-label="Before and After Comparison Stage">
+        <!-- Before Layer (Full Background) -->
+        <div class="cmp-layer cmp-before">
+          <canvas id="beforeCanvas"></canvas>
+        </div>
+
+        <!-- After Layer (Clipped by --split) -->
+        <div id="afterLayer" class="cmp-layer cmp-after">
+          <canvas id="afterCanvas"></canvas>
+        </div>
+
+        <!-- Initial Click-to-Reveal Prompt -->
+        <button
+          id="engageOverlay"
+          type="button"
+          class="cmp-engage-overlay"
+          aria-label="Click to reveal and activate wipe scrubber"
+        >
+          <span class="inline-flex items-center gap-2.5 rounded-full border border-white/25 bg-slate-950/85 px-5 py-3 text-sm font-semibold text-white shadow-xl backdrop-blur-sm transition hover:scale-105 hover:border-orange-400">
+            <svg class="h-4 w-4 text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v18"></path>
+              <path d="m8 8-4 4 4 4"></path>
+              <path d="m16 8 4 4-4 4"></path>
+            </svg>
+            <span>Click to Reveal Scrubber</span>
+          </span>
+        </button>
+
+        <!-- Scrubber Line, Handle, and Pass Labels -->
+        <div class="cmp-scrubber-ui" aria-hidden="false">
+          <span
+            id="beforeLabel"
+            class="pointer-events-none absolute bottom-3 left-3 rounded-md border border-white/15 bg-slate-950/75 px-2.5 py-1 text-xs font-medium text-slate-100 backdrop-blur-sm"
+          >
+            Raw Render
+          </span>
+          <span
+            id="afterLabel"
+            class="pointer-events-none absolute bottom-3 right-3 rounded-md border border-orange-400/30 bg-slate-950/80 px-2.5 py-1 text-xs font-medium text-orange-300 backdrop-blur-sm"
+          >
+            Shaded Render
+          </span>
+
+          <div id="dividerLine" class="cmp-divider"></div>
+
+          <div
+            id="scrubberHandle"
+            class="cmp-handle"
+            role="slider"
+            tabindex="0"
+            aria-label="Wipe comparison position"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="50"
+          >
+            <svg class="h-5 w-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 18-6-6 6-6"></path>
+              <path d="m15 6 6 6-6 6"></path>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Helper Note -->
+      <div class="flex flex-col justify-between gap-2 border-t border-slate-800 bg-slate-900/70 px-4 py-2.5 text-xs text-slate-400 sm:flex-row sm:items-center">
+        <p id="sceneCaption">
+          <strong class="text-slate-200">Scene A:</strong> Flat untoned geometric peaks vs. atmospheric lighting, sun disc, and shaded ridge depth.
+        </p>
+        <span class="font-mono text-[11px] text-slate-500">Tip: Arrow keys also nudge handle</span>
+      </div>
+    </main>
+
+    <!-- Status / Message Banner (replaces alert/confirm) -->
+    <div id="feedbackBanner" class="mt-2.5 hidden rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-2 text-xs text-slate-300"></div>
+  </div>
+
+  <script>
+    /**
+     * Interactive Wipe Scrubber Controller & Procedural Scene Renderer
+     * Generates two distinct comparison scenes on HTML5 Canvas with zero external image assets.
+     */
+    (function () {
+      "use strict";
+
+      // DOM References
+      const stage = document.getElementById("cmpStage");
+      const engageOverlay = document.getElementById("engageOverlay");
+      const beforeCanvas = document.getElementById("beforeCanvas");
+      const afterCanvas = document.getElementById("afterCanvas");
+      const scrubberHandle = document.getElementById("scrubberHandle");
+      const beforeLabel = document.getElementById("beforeLabel");
+      const afterLabel = document.getElementById("afterLabel");
+      const sceneCaption = document.getElementById("sceneCaption");
+      const feedbackBanner = document.getElementById("feedbackBanner");
+
+      const sceneABtn = document.getElementById("sceneABtn");
+      const sceneBBtn = document.getElementById("sceneBBtn");
+      const preset25Btn = document.getElementById("preset25Btn");
+      const resetBtn = document.getElementById("resetBtn");
+      const preset75Btn = document.getElementById("preset75Btn");
+      const lockToggleBtn = document.getElementById("lockToggleBtn");
+
+      // Application State
+      const state = {
+        scene: "A",          // "A" = Raw vs Shaded Render, "B" = Wireframe vs Textured
+        splitPct: 50,        // 0 to 100
+        scrubberActive: false,
+        dragging: false
+      };
+
+      function showBanner(msg) {
+        if (!feedbackBanner) return;
+        feedbackBanner.textContent = msg;
+        feedbackBanner.classList.remove("hidden");
+      }
+
+      /**
+       * Updates the CSS --split variable and ARIA attributes.
+       */
+      function setSplit(pct, options = {}) {
+        const clamped = Math.max(0, Math.min(100, Number(pct)));
+        if (Number.isNaN(clamped)) return;
+
+        state.splitPct = clamped;
+        stage.style.setProperty("--split", clamped.toFixed(2) + "%");
+
+        const rounded = Math.round(clamped);
+        scrubberHandle.setAttribute("aria-valuenow", String(rounded));
+
+        if (options.instant) {
+          stage.classList.remove("animate-split");
+          void stage.offsetWidth;
+          stage.classList.add("animate-split");
+        }
+      }
+
+      /**
+       * Activates or deactivates the interactive scrubber overlay.
+       */
+      function setScrubberActive(active) {
+        state.scrubberActive = Boolean(active);
+        if (state.scrubberActive) {
+          stage.classList.add("is-active");
+          lockToggleBtn.textContent = "Hide Scrubber";
+        } else {
+          state.dragging = false;
+          stage.classList.remove("is-active", "is-dragging");
+          lockToggleBtn.textContent = "Show Scrubber";
+        }
+      }
+
+      /**
+       * Converts a clientX coordinate into a 0-100 percentage across the stage.
+       */
+      function clientXToPercent(clientX) {
+        const rect = stage.getBoundingClientRect();
+        if (!rect.width) return state.splitPct;
+        return ((clientX - rect.left) / rect.width) * 100;
+      }
+
+      /**
+       * Sizes a canvas cleanly to its container with devicePixelRatio scaling.
+       */
+      function prepareCanvas(canvas) {
+        const rect = stage.getBoundingClientRect();
+        const width = Math.max(300, Math.round(rect.width));
+        const height = Math.max(169, Math.round(rect.height));
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { ctx, width, height };
+      }
+
+      /**
+       * Scene A - Before: Flat, unlit geometric landscape ("Raw Render").
+       */
+      function drawSceneABefore(ctx, w, h) {
+        ctx.fillStyle = "#3b4252";
+        ctx.fillRect(0, 0, w, h);
+
+        const horizonY = h * 0.62;
+        ctx.fillStyle = "#4c566a";
+        ctx.fillRect(0, horizonY, w, h - horizonY);
+
+        ctx.fillStyle = "#64748b";
+        ctx.beginPath();
+        ctx.moveTo(w * 0.05, horizonY);
+        ctx.lineTo(w * 0.28, h * 0.26);
+        ctx.lineTo(w * 0.52, horizonY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#526071";
+        ctx.beginPath();
+        ctx.moveTo(w * 0.42, horizonY);
+        ctx.lineTo(w * 0.72, h * 0.32);
+        ctx.lineTo(w * 0.98, horizonY);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#334155";
+        ctx.fillRect(0, horizonY, w, h - horizonY);
+
+        ctx.fillStyle = "#64748b";
+        ctx.fillRect(w * 0.46, horizonY - h * 0.14, w * 0.08, h * 0.14);
+      }
+
+      /**
+       * Scene A - After: Lit & shaded landscape with atmosphere, rim highlights, and ground bounce.
+       */
+      function drawSceneAAfter(ctx, w, h) {
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.68);
+        skyGrad.addColorStop(0, "#090d16");
+        skyGrad.addColorStop(0.55, "#1e1b4b");
+        skyGrad.addColorStop(1, "#c2410c");
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        const sunX = w * 0.72;
+        const sunY = h * 0.28;
+        const sunGlow = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, w * 0.24);
+        sunGlow.addColorStop(0, "rgba(255, 251, 235, 0.95)");
+        sunGlow.addColorStop(0.2, "rgba(251, 146, 60, 0.55)");
+        sunGlow.addColorStop(1, "rgba(251, 146, 60, 0)");
+        ctx.fillStyle = sunGlow;
+        ctx.fillRect(0, 0, w, h);
+
+        const horizonY = h * 0.62;
+
+        ctx.beginPath();
+        ctx.moveTo(w * 0.42, horizonY);
+        ctx.lineTo(w * 0.72, h * 0.32);
+        ctx.lineTo(w * 0.98, horizonY);
+        ctx.closePath();
+        ctx.fillStyle = "#431407";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(w * 0.72, h * 0.32);
+        ctx.lineTo(w * 0.98, horizonY);
+        ctx.lineTo(w * 0.72, horizonY);
+        ctx.closePath();
+        ctx.fillStyle = "#ea580c";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(w * 0.05, horizonY);
+        ctx.lineTo(w * 0.28, h * 0.26);
+        ctx.lineTo(w * 0.52, horizonY);
+        ctx.closePath();
+        ctx.fillStyle = "#1e293b";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(w * 0.28, h * 0.26);
+        ctx.lineTo(w * 0.52, horizonY);
+        ctx.lineTo(w * 0.28, horizonY);
+        ctx.closePath();
+        ctx.fillStyle = "#f97316";
+        ctx.fill();
+
+        const groundGrad = ctx.createLinearGradient(0, horizonY, 0, h);
+        groundGrad.addColorStop(0, "#431407");
+        groundGrad.addColorStop(0.4, "#1e1b4b");
+        groundGrad.addColorStop(1, "#090d16");
+        ctx.fillStyle = groundGrad;
+        ctx.fillRect(0, horizonY, w, h - horizonY);
+
+        ctx.fillStyle = "rgba(2, 6, 23, 0.55)";
+        ctx.beginPath();
+        ctx.moveTo(w * 0.46, horizonY);
+        ctx.lineTo(w * 0.54, horizonY);
+        ctx.lineTo(w * 0.36, horizonY + h * 0.14);
+        ctx.lineTo(w * 0.28, horizonY + h * 0.12);
+        ctx.closePath();
+        ctx.fill();
+
+        const monoX = w * 0.46;
+        const monoY = horizonY - h * 0.14;
+        const monoW = w * 0.08;
+        const monoH = h * 0.14;
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(monoX, monoY, monoW, monoH);
+        ctx.fillStyle = "#fb923c";
+        ctx.fillRect(monoX + monoW - 3, monoY, 3, monoH);
+      }
+
+      /**
+       * Scene B - Before: Technical wireframe / clay grid pass.
+       */
+      function drawSceneBBefore(ctx, w, h) {
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+        ctx.lineWidth = 1;
+        const step = 28;
+        for (let x = 0; x <= w; x += step) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        for (let y = 0; y <= h; y += step) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+
+        const cx = w * 0.5;
+        const cy = h * 0.52;
+        const baseR = Math.min(w, h) * 0.25;
+
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.4;
+        for (let i = 1; i <= 7; i++) {
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, baseR * (i / 7), baseR * 0.65, -0.22, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        for (let a = 0; a < 12; a++) {
+          const angle = (a / 12) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(angle) * baseR * 0.25, cy + Math.sin(angle) * baseR * 0.18);
+          ctx.lineTo(cx + Math.cos(angle) * baseR * 1.15, cy + Math.sin(angle) * baseR * 0.85);
+          ctx.stroke();
+        }
+      }
+
+      /**
+       * Scene B - After: Final stylized textured shader pass with metallic sheen & accent nodes.
+       */
+      function drawSceneBAfter(ctx, w, h) {
+        const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, w * 0.7);
+        bgGrad.addColorStop(0, "#1e293b");
+        bgGrad.addColorStop(1, "#020617");
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        const cx = w * 0.5;
+        const cy = h * 0.52;
+        const baseR = Math.min(w, h) * 0.25;
+
+        const glow = ctx.createRadialGradient(cx, cy, baseR * 0.2, cx, cy, baseR * 1.5);
+        glow.addColorStop(0, "rgba(56, 189, 248, 0.25)");
+        glow.addColorStop(0.5, "rgba(249, 115, 22, 0.12)");
+        glow.addColorStop(1, "rgba(2, 6, 23, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, w, h);
+
+        const ringGrad = ctx.createLinearGradient(cx - baseR, cy - baseR, cx + baseR, cy + baseR);
+        ringGrad.addColorStop(0, "#0284c7");
+        ringGrad.addColorStop(0.45, "#38bdf8");
+        ringGrad.addColorStop(0.75, "#f97316");
+        ringGrad.addColorStop(1, "#7c2d12");
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(-0.22);
+        ctx.strokeStyle = ringGrad;
+        ctx.lineWidth = Math.max(14, Math.min(w, h) * 0.055);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, baseR * 0.85, baseR * 0.58, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 8]);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, baseR * 0.85, baseR * 0.58, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        for (let a = 0; a < 8; a++) {
+          const angle = (a / 8) * Math.PI * 2 - 0.22;
+          const nx = cx + Math.cos(angle) * baseR * 0.85;
+          const ny = cy + Math.sin(angle) * baseR * 0.58;
+          ctx.fillStyle = a % 2 === 0 ? "#fb923c" : "#7dd3fc";
+          ctx.beginPath();
+          ctx.arc(nx, ny, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      /**
+       * Renders both canvases for the active scene.
+       */
+      function renderScenes() {
+        try {
+          const before = prepareCanvas(beforeCanvas);
+          const after = prepareCanvas(afterCanvas);
+
+          if (state.scene === "A") {
+            drawSceneABefore(before.ctx, before.width, before.height);
+            drawSceneAAfter(after.ctx, after.width, after.height);
+            beforeLabel.textContent = "Raw Render";
+            afterLabel.textContent = "Shaded Render";
+            sceneCaption.innerHTML =
+              '<strong class="text-slate-200">Scene A:</strong> Flat untoned geometric peaks vs. atmospheric lighting, sun disc, and shaded ridge depth.';
+          } else {
+            drawSceneBBefore(before.ctx, before.width, before.height);
+            drawSceneBAfter(after.ctx, after.width, after.height);
+            beforeLabel.textContent = "Wireframe Pass";
+            afterLabel.textContent = "Textured Shader";
+            sceneCaption.innerHTML =
+              '<strong class="text-slate-200">Scene B:</strong> Technical grid & wireframe topology vs. shaded metallic ring and glowing node accents.';
+          }
+        } catch (err) {
+          showBanner("Canvas rendering error: " + (err && err.message ? err.message : "Unknown error"));
+        }
+      }
+
+      /**
+       * Switches between Scene A and Scene B and updates button styles.
+       */
+      function selectScene(sceneId) {
+        state.scene = sceneId;
+        const isA = sceneId === "A";
+
+        sceneABtn.className = isA
+          ? "rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-400"
+          : "rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-400";
+
+        sceneBBtn.className = !isA
+          ? "rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-400"
+          : "rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-400";
+
+        renderScenes();
+      }
+
+      // Click-to-reveal overlay button
+      engageOverlay.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setScrubberActive(true);
+        showBanner("Scrubber revealed. Drag the handle or click/drag anywhere across the image to wipe.");
+      });
+
+      // Clicking on the stage when scrubber is already active moves the split to that point
+      stage.addEventListener("pointerdown", (e) => {
+        if (!state.scrubberActive) return;
+        state.dragging = true;
+        stage.classList.remove("animate-split");
+        stage.classList.add("is-dragging");
+        stage.setPointerCapture(e.pointerId);
+        setSplit(clientXToPercent(e.clientX));
+      });
+
+      stage.addEventListener("pointermove", (e) => {
+        if (!state.dragging || !state.scrubberActive) return;
+        setSplit(clientXToPercent(e.clientX));
+      });
+
+      function stopDragging(e) {
+        if (!state.dragging) return;
+        state.dragging = false;
+        stage.classList.remove("is-dragging");
+        stage.classList.add("animate-split");
+        if (e && typeof e.pointerId === "number" && stage.hasPointerCapture(e.pointerId)) {
+          stage.releasePointerCapture(e.pointerId);
+        }
+      }
+
+      stage.addEventListener("pointerup", stopDragging);
+      stage.addEventListener("pointercancel", stopDragging);
+
+      // Keyboard accessibility on the handle
+      scrubberHandle.addEventListener("keydown", (e) => {
+        if (!state.scrubberActive) {
+          setScrubberActive(true);
+        }
+        const step = e.shiftKey ? 10 : 2.5;
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          setSplit(state.splitPct - step);
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          setSplit(state.splitPct + step);
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          setSplit(0);
+        } else if (e.key === "End") {
+          e.preventDefault();
+          setSplit(100);
+        }
+      });
+
+      // Scene & Preset Controls
+      sceneABtn.addEventListener("click", () => selectScene("A"));
+      sceneBBtn.addEventListener("click", () => selectScene("B"));
+
+      preset25Btn.addEventListener("click", () => {
+        if (!state.scrubberActive) setScrubberActive(true);
+        setSplit(25);
+      });
+
+      resetBtn.addEventListener("click", () => {
+        if (!state.scrubberActive) setScrubberActive(true);
+        setSplit(50);
+      });
+
+      preset75Btn.addEventListener("click", () => {
+        if (!state.scrubberActive) setScrubberActive(true);
+        setSplit(75);
+      });
+
+      lockToggleBtn.addEventListener("click", () => {
+        setScrubberActive(!state.scrubberActive);
+      });
+
+      // Redraw procedural canvases on resize
+      window.addEventListener("resize", () => {
+        renderScenes();
+      });
+
+      // Initial Setup
+      setSplit(50, { instant: true });
+      renderScenes();
+    })();
+  </script>
+</body>
+</html>
