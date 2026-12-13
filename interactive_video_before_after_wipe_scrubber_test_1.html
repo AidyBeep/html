@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Video Before / After Wipe Scrubber</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    /* Wipe comparison stage using CSS custom property --split (0% to 100%) */
+    .cmp-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 21 / 9;
+      max-height: 520px;
+      min-height: 220px;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      --split: 50%;
+    }
+
+    .cmp-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .cmp-layer video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #020617;
+    }
+
+    /* Clip the right ("after") layer to start at --split */
+    .cmp-after {
+      clip-path: inset(0 0 0 var(--split));
+    }
+
+    /* Smooth transition when jumping via preset buttons, disabled while actively dragging */
+    .cmp-stage.animate-split .cmp-after,
+    .cmp-stage.animate-split .cmp-divider,
+    .cmp-stage.animate-split .cmp-handle {
+      transition: clip-path 220ms cubic-bezier(0.22, 1, 0.36, 1), left 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Scrubber elements hidden until click-to-engage activates */
+    .cmp-scrubber-ui {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 220ms ease;
+    }
+
+    .cmp-stage.is-active .cmp-scrubber-ui {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .cmp-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: var(--split);
+      width: 2px;
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 0 12px rgba(0, 0, 0, 0.65);
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    .cmp-handle {
+      position: absolute;
+      top: 50%;
+      left: var(--split);
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 2px solid #ffffff;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: ew-resize;
+      transition: transform 150ms ease, background-color 150ms ease;
+    }
+
+    .cmp-handle:hover,
+    .cmp-stage.is-dragging .cmp-handle {
+      transform: translate(-50%, -50%) scale(1.08);
+      background: #f97316;
+      border-color: #ffffff;
+    }
+
+    /* Click-to-reveal prompt overlay shown before engagement */
+    .cmp-engage-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.15) 0%, rgba(15, 23, 42, 0.55) 100%);
+      cursor: pointer;
+      transition: opacity 220ms ease;
+    }
+
+    .cmp-stage.is-active .cmp-engage-overlay {
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased selection:bg-orange-500/30 selection:text-orange-200">
+  <div class="mx-auto max-w-4xl px-2 py-2 sm:px-3 sm:py-3">
+    <!-- Main Widget Card -->
+    <main class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+      <!-- Playback & Split Controls -->
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-3 py-2.5 sm:px-4">
+        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Video Playback Controls">
+          <button
+            id="playPauseBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-orange-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-400"
+          >
+            <span id="playPauseIcon">❚❚</span>
+            <span id="playPauseText">Pause</span>
+          </button>
+          <button
+            id="restartVideosBtn"
+            type="button"
+            class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-orange-400"
+            title="Restart both videos together from frame 1"
+          >
+            Restart Sync
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button
+            id="preset25Btn"
+            type="button"
+            class="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+            title="Jump split to 25%"
+          >
+            25%
+          </button>
+          <button
+            id="resetBtn"
+            type="button"
+            class="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+            title="Reset split to 50%"
+          >
+            Reset 50%
+          </button>
+          <button
+            id="preset75Btn"
+            type="button"
+            class="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-slate-700 hover:text-white"
+            title="Jump split to 75%"
+          >
+            75%
+          </button>
+          <button
+            id="lockToggleBtn"
+            type="button"
+            class="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+          >
+            Show Scrubber
+          </button>
+        </div>
+      </div>
+
+      <!-- Error / Loading Notice (hidden unless needed) -->
+      <div id="videoStatusNotice" class="hidden border-b border-amber-500/30 bg-amber-950/70 px-4 py-2 text-xs text-amber-200"></div>
+
+      <!-- Interactive Video Comparison Stage -->
+      <div id="cmpStage" class="cmp-stage animate-split bg-slate-950" role="region" aria-label="Before and After Video Comparison Stage">
+        <!-- Before Video Layer (Pass A) -->
+        <div class="cmp-layer cmp-before">
+          <video
+            id="beforeVideo"
+            src="https://aidybeep.github.io/html/beam%20video%20test%2001_a0001-0100.mp4"
+            autoplay
+            loop
+            muted
+            playsinline
+            preload="auto"
+          ></video>
+        </div>
+
+        <!-- After Video Layer (Pass B - Clipped by --split) -->
+        <div id="afterLayer" class="cmp-layer cmp-after">
+          <video
+            id="afterVideo"
+            src="https://aidybeep.github.io/html/beam%20video%20test%2001_b0001-0100.mp4"
+            autoplay
+            loop
+            muted
+            playsinline
+            preload="auto"
+          ></video>
+        </div>
+
+        <!-- Initial Click-to-Reveal Prompt -->
+        <button
+          id="engageOverlay"
+          type="button"
+          class="cmp-engage-overlay"
+          aria-label="Click to reveal and activate wipe scrubber"
+        >
+          <span class="inline-flex items-center gap-2.5 rounded-full border border-white/25 bg-slate-950/85 px-5 py-3 text-sm font-semibold text-white shadow-xl backdrop-blur-sm transition hover:scale-105 hover:border-orange-400">
+            <svg class="h-4 w-4 text-orange-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v18"></path>
+              <path d="m8 8-4 4 4 4"></path>
+              <path d="m16 8 4 4-4 4"></path>
+            </svg>
+            <span>Click to Reveal Scrubber</span>
+          </span>
+        </button>
+
+        <!-- Scrubber Line, Handle, and Pass Labels -->
+        <div class="cmp-scrubber-ui" aria-hidden="false">
+          <span
+            id="beforeLabel"
+            class="pointer-events-none absolute bottom-3 left-3 rounded-md border border-white/15 bg-slate-950/75 px-2.5 py-1 text-xs font-medium text-slate-100 backdrop-blur-sm"
+          >
+            Pass A
+          </span>
+          <span
+            id="afterLabel"
+            class="pointer-events-none absolute bottom-3 right-3 rounded-md border border-orange-400/30 bg-slate-950/80 px-2.5 py-1 text-xs font-medium text-orange-300 backdrop-blur-sm"
+          >
+            Pass B
+          </span>
+
+          <div id="dividerLine" class="cmp-divider"></div>
+
+          <div
+            id="scrubberHandle"
+            class="cmp-handle"
+            role="slider"
+            tabindex="0"
+            aria-label="Wipe comparison position"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="50"
+          >
+            <svg class="h-5 w-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 18-6-6 6-6"></path>
+              <path d="m15 6 6 6-6 6"></path>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    /**
+     * Synchronized Dual-Video Wipe Scrubber Controller
+     * Keeps two looping MP4 videos aligned in playback time while allowing horizontal wipe scrubbing.
+     */
+    (function () {
+      "use strict";
+
+      // DOM References
+      const stage = document.getElementById("cmpStage");
+      const engageOverlay = document.getElementById("engageOverlay");
+      const beforeVideo = document.getElementById("beforeVideo");
+      const afterVideo = document.getElementById("afterVideo");
+      const scrubberHandle = document.getElementById("scrubberHandle");
+      const videoStatusNotice = document.getElementById("videoStatusNotice");
+
+      const playPauseBtn = document.getElementById("playPauseBtn");
+      const playPauseIcon = document.getElementById("playPauseIcon");
+      const playPauseText = document.getElementById("playPauseText");
+      const restartVideosBtn = document.getElementById("restartVideosBtn");
+
+      const preset25Btn = document.getElementById("preset25Btn");
+      const resetBtn = document.getElementById("resetBtn");
+      const preset75Btn = document.getElementById("preset75Btn");
+      const lockToggleBtn = document.getElementById("lockToggleBtn");
+
+      // State
+      const state = {
+        splitPct: 50,
+        scrubberActive: false,
+        dragging: false,
+        userPaused: false
+      };
+
+      /**
+       * Displays a non-blocking status banner if a video fails to load.
+       */
+      function showNotice(msg) {
+        videoStatusNotice.textContent = msg;
+        videoStatusNotice.classList.remove("hidden");
+      }
+
+      /**
+       * Updates CSS --split percentage and slider ARIA value.
+       */
+      function setSplit(pct, options = {}) {
+        const clamped = Math.max(0, Math.min(100, Number(pct)));
+        if (Number.isNaN(clamped)) return;
+
+        state.splitPct = clamped;
+        stage.style.setProperty("--split", clamped.toFixed(2) + "%");
+        scrubberHandle.setAttribute("aria-valuenow", String(Math.round(clamped)));
+
+        if (options.instant) {
+          stage.classList.remove("animate-split");
+          void stage.offsetWidth;
+          stage.classList.add("animate-split");
+        }
+      }
+
+      /**
+       * Reveals or hides the scrubber line/handle overlay.
+       */
+      function setScrubberActive(active) {
+        state.scrubberActive = Boolean(active);
+        if (state.scrubberActive) {
+          stage.classList.add("is-active");
+          lockToggleBtn.textContent = "Hide Scrubber";
+        } else {
+          state.dragging = false;
+          stage.classList.remove("is-active", "is-dragging");
+          lockToggleBtn.textContent = "Show Scrubber";
+        }
+      }
+
+      /**
+       * Maps clientX pointer coordinate to 0-100 stage percentage.
+       */
+      function clientXToPercent(clientX) {
+        const rect = stage.getBoundingClientRect();
+        if (!rect.width) return state.splitPct;
+        return ((clientX - rect.left) / rect.width) * 100;
+      }
+
+      /**
+       * Updates the Play/Pause button UI.
+       */
+      function updatePlaybackButton(isPlaying) {
+        if (isPlaying) {
+          playPauseIcon.textContent = "❚❚";
+          playPauseText.textContent = "Pause";
+        } else {
+          playPauseIcon.textContent = "▶";
+          playPauseText.textContent = "Play";
+        }
+      }
+
+      /**
+       * Starts both videos together once both have enough buffered data.
+       */
+      async function startBothVideos(resetTime = false) {
+        try {
+          if (resetTime) {
+            beforeVideo.currentTime = 0;
+            afterVideo.currentTime = 0;
+          }
+          await Promise.all([beforeVideo.play(), afterVideo.play()]);
+          updatePlaybackButton(true);
+        } catch (err) {
+          updatePlaybackButton(false);
+        }
+      }
+
+      /**
+       * Gently corrects playback drift if the two videos diverge by more than ~45ms.
+       */
+      function syncLoopCheck() {
+        if (
+          !state.userPaused &&
+          !beforeVideo.paused &&
+          !afterVideo.paused &&
+          beforeVideo.readyState >= 2 &&
+          afterVideo.readyState >= 2
+        ) {
+          const drift = Math.abs(beforeVideo.currentTime - afterVideo.currentTime);
+          if (drift > 0.045) {
+            afterVideo.currentTime = beforeVideo.currentTime;
+          }
+        }
+        requestAnimationFrame(syncLoopCheck);
+      }
+
+      // Error reporting if either MP4 URL fails to resolve
+      beforeVideo.addEventListener("error", () => {
+        showNotice("Could not load Pass A video. Check that GitHub Pages has finished publishing the MP4.");
+      });
+      afterVideo.addEventListener("error", () => {
+        showNotice("Could not load Pass B video. Check that GitHub Pages has finished publishing the MP4.");
+      });
+
+      // Play / Pause Toggle
+      playPauseBtn.addEventListener("click", async () => {
+        if (beforeVideo.paused || afterVideo.paused) {
+          state.userPaused = false;
+          // Align timestamps before resuming
+          afterVideo.currentTime = beforeVideo.currentTime;
+          await startBothVideos(false);
+        } else {
+          state.userPaused = true;
+          beforeVideo.pause();
+          afterVideo.pause();
+          updatePlaybackButton(false);
+        }
+      });
+
+      // Restart both videos cleanly from frame 0
+      restartVideosBtn.addEventListener("click", async () => {
+        state.userPaused = false;
+        await startBothVideos(true);
+      });
+
+      // Click-to-reveal overlay button
+      engageOverlay.addEventListener("click", (e) => {
+        e.stopPropagation();
+        setScrubberActive(true);
+        if (beforeVideo.paused && !state.userPaused) {
+          startBothVideos(false);
+        }
+      });
+
+      // Pointer drag handling on stage
+      stage.addEventListener("pointerdown", (e) => {
+        if (!state.scrubberActive) return;
+        state.dragging = true;
+        stage.classList.remove("animate-split");
+        stage.classList.add("is-dragging");
+        stage.setPointerCapture(e.pointerId);
+        setSplit(clientXToPercent(e.clientX));
+      });
+
+      stage.addEventListener("pointermove", (e) => {
+        if (!state.dragging || !state.scrubberActive) return;
+        setSplit(clientXToPercent(e.clientX));
+      });
+
+      function stopDragging(e) {
+        if (!state.dragging) return;
+        state.dragging = false;
+        stage.classList.remove("is-dragging");
+        stage.classList.add("animate-split");
+        if (e && typeof e.pointerId === "number" && stage.hasPointerCapture(e.pointerId)) {
+          stage.releasePointerCapture(e.pointerId);
+        }
+      }
+
+      stage.addEventListener("pointerup", stopDragging);
+      stage.addEventListener("pointercancel", stopDragging);
+
+      // Keyboard navigation on the scrubber handle
+      scrubberHandle.addEventListener("keydown", (e) => {
+        if (!state.scrubberActive) {
+          setScrubberActive(true);
+        }
+        const step = e.shiftKey ? 10 : 2.5;
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          setSplit(state.splitPct - step);
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          setSplit(state.splitPct + step);
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          setSplit(0);
+        } else if (e.key === "End") {
+          e.preventDefault();
+          setSplit(100);
+        }
+      });
+
+      // Preset & Visibility Controls
+      preset25Btn.addEventListener("click", () => {
+        if (!state.scrubberActive) setScrubberActive(true);
+        setSplit(25);
+      });
+
+      resetBtn.addEventListener("click", () => {
+        if (!state.scrubberActive) setScrubberActive(true);
+        setSplit(50);
+      });
+
+      preset75Btn.addEventListener("click", () => {
+        if (!state.scrubberActive) setScrubberActive(true);
+        setSplit(75);
+      });
+
+      lockToggleBtn.addEventListener("click", () => {
+        setScrubberActive(!state.scrubberActive);
+      });
+
+      // Initialize split position, sync loop, and playback
+      setSplit(50, { instant: true });
+      requestAnimationFrame(syncLoopCheck);
+
+      // Ensure both start together once metadata/data is ready
+      let readyCount = 0;
+      function onVideoReady() {
+        readyCount += 1;
+        if (readyCount >= 2 && !state.userPaused) {
+          startBothVideos(true);
+        }
+      }
+      beforeVideo.addEventListener("loadeddata", onVideoReady, { once: true });
+      afterVideo.addEventListener("loadeddata", onVideoReady, { once: true });
+    })();
+  </script>
+</body>
+</html>
